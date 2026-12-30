@@ -1,0 +1,449 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>FM-1: szybki ekran</title>
+<style>
+:root{--bg:#14171a;--card:#1e2327;--line:#343b41;--text:#eef1f3;--dim:#a4adb5;--accent:#ff9b3d;--on:#1b1206}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.45 system-ui,sans-serif;padding:16px;display:flex;justify-content:center}
+main{width:100%;max-width:1040px;display:grid;gap:16px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:860px){main{grid-template-columns:minmax(0,1fr) 340px;align-items:start}header,#msg{grid-column:1/-1}}
+h1{font-size:20px;margin:0}
+header{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+#wrap{background:#000;display:flex;align-items:center;justify-content:center;border-radius:6px;overflow:hidden;position:relative;aspect-ratio:1}
+#wrap canvas{width:100%;height:100%;object-fit:contain;display:block}
+#wrap:fullscreen{border-radius:0;aspect-ratio:auto}
+#big{position:absolute;inset:0;display:none;align-items:center;justify-content:center;text-align:center;font-size:clamp(28px,8vw,56px);font-weight:700;background:#000;font-variant-numeric:tabular-nums}
+#toast{position:absolute;left:50%;bottom:6%;transform:translateX(-50%);padding:8px 16px;border-radius:6px;background:rgba(0,0,0,.75);font-weight:600;opacity:0;transition:opacity .2s;pointer-events:none}
+#toast.on{opacity:1}
+.look{display:grid;gap:10px;margin-top:10px}
+.look label{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;align-items:center}
+.look output{color:var(--dim);font-variant-numeric:tabular-nums}
+.look input[type=range]{grid-column:1/-1;width:100%;height:28px;margin:0;accent-color:var(--accent)}
+.look input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button{font:inherit;color:var(--text);background:var(--card);border:1px solid var(--line);border-radius:6px;padding:10px 14px;min-height:44px;cursor:pointer}
+button:hover:not(:disabled){border-color:var(--dim)}
+button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button:disabled{color:var(--dim);opacity:.6;cursor:default}
+button.main,button[aria-pressed=true]{background:var(--accent);color:var(--on);border-color:var(--accent);font-weight:600}
+.panel{display:grid;gap:16px;grid-template-columns:minmax(0,1fr);min-width:0}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+h2{font-size:14px;margin:0 0 6px;color:var(--dim);font-weight:600}
+dl{display:grid;grid-template-columns:1fr auto;gap:4px 12px;margin:0}
+dt{color:var(--dim)}dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}
+#msg{margin:0;padding:10px 12px;background:var(--card);border-left:3px solid var(--accent)}
+pre{margin:8px 0 0;padding:10px;background:var(--card);overflow-x:auto;font-size:13px;white-space:pre}
+</style>
+</head>
+<body>
+<main>
+<header><h1>FM-1: szybki ekran</h1><button id="connect" class="main">Połącz z FM-1</button></header>
+<p id="msg" role="status">Podłącz FM-1 kablem USB, naciśnij na nim PLAY, potem kliknij „Połącz z FM-1”.</p>
+<div id="wrap"><canvas id="cv" width="240" height="240"></canvas><div id="big"></div><div id="toast"></div></div>
+<div class="panel">
+  <div><h2>Obraz</h2><div class="row" id="modes">
+    <button data-mode="2">Pełny spakowany</button><button data-mode="1">Pełny</button>
+    <button data-mode="3">120×120</button><button data-mode="0">Sama prędkość</button></div></div>
+  <div><h2>Wygląd (klawisz F zmienia zestaw)</h2><div class="row" id="presets">
+    <button data-preset="0">Piksele</button><button data-preset="1">Miękki</button>
+    <button data-preset="2">Gładki</button><button data-preset="3">Kineskop</button></div>
+    <div class="look">
+      <label>Skosy<output id="o-diag"></output><input type="range" id="l-diag" min="0" max="100"></label>
+      <label>Miękkość<output id="o-soft"></output><input type="range" id="l-soft" min="0" max="100"></label>
+      <label>Linie kineskopu<output id="o-crt"></output><input type="range" id="l-crt" min="0" max="100"></label>
+      <label>Jasność<output id="o-light"></output><input type="range" id="l-light" min="50" max="200" step="5"></label>
+    </div></div>
+  <div><h2>Scena</h2><div class="row" id="scenes"><button data-scene="0">Gra</button><button data-scene="1">Syntezator</button></div></div>
+  <div class="row"><button id="full">Cały ekran</button><button id="test">Zmierz wszystko</button></div>
+  <dl>
+    <dt>Obrazy na sekundę</dt><dd id="s-fps">–</dd>
+    <dt>Najdłuższa przerwa między obrazami</dt><dd id="s-gap">–</dd>
+    <dt>Prędkość USB</dt><dd id="s-kb">–</dd>
+    <dt>Opóźnienie tam i z powrotem</dt><dd id="s-rtt">–</dd>
+    <dt>Ekran FM-1</dt><dd id="s-lcd">–</dd>
+    <dt>Rysowanie / pakowanie na FM-1</dt><dd id="s-us">–</dd>
+    <dt>Zgubione / uszkodzone</dt><dd id="s-err">–</dd>
+  </dl>
+  <div id="result" hidden><h2>Wynik pomiaru</h2><pre id="table"></pre><button id="copy">Kopiuj wynik</button></div>
+</div>
+</main>
+<script>
+/*LINK*/
+// Strumień z FM-1 (opis w app.c firmware'u SZYBKI EKRAN) na obraz RGBA 240x240.
+const LUT = new Uint32Array(65536);
+for (let c = 0; c < 65536; c++) {
+  const r = c >> 11, g = c >> 5 & 63, b = c & 31;
+  LUT[c] = 0xff000000 | (b << 3 | b >> 2) << 16 | (g << 2 | g >> 4) << 8 | (r << 3 | r >> 2);
+}
+class Stream {
+  constructor(onFrame) {
+    this.onFrame = onFrame; this.pix = new Uint32Array(57600);
+    this.buf = new Uint8Array(131072 + 12); this.head = new Uint8Array(32);
+    this.reset();
+  }
+  reset() { this.n = 0; this.calm = 0; this.mode = -1; this.h = null; this.seq = -1; this.lost = 0; this.bad = 0; this.bytes = 0; this.skipped = 0; }
+  push(u8) {
+    this.bytes += u8.length;
+    let i = 0;
+    while (i < u8.length) {
+      if (!this.h) {
+        if (this.n < 4) {                       // szukanie początku klatki: „FM1L”
+          if (u8[i] === [70, 77, 49, 76][this.n]) this.head[this.n++] = u8[i++];
+          else if (this.n) this.n = 0; else { i++; this.skipped++; }
+          continue;
+        }
+        while (this.n < 32 && i < u8.length) this.head[this.n++] = u8[i++];
+        if (this.n < 32) return;
+        const d = new DataView(this.head.buffer), len = d.getUint32(12, true);
+        this.n = 0;
+        const ver = d.getUint8(4);
+        if (ver < 1 || ver > 2 || len > 131072 || len & 3) { this.bad++; continue; }
+        this.h = { ver, mode: d.getUint8(5), scene: d.getUint8(6), key: d.getUint8(7), seq: d.getUint16(8, true), lcd: d.getUint16(10, true) / 10, len,
+          ping: d.getUint16(16, true), ms: d.getUint32(20, true), draw: d.getUint32(24, true), pack: d.getUint32(28, true) };
+      } else {
+        const want = this.h.len + 12, k = Math.min(want - this.n, u8.length - i);
+        this.buf.set(u8.subarray(i, i + k), this.n);
+        this.n += k; i += k;
+        if (this.n < want) return;
+        const h = this.h;
+        this.h = null; this.n = 0;
+        this.finish(h);
+      }
+    }
+  }
+  error(what) { if (performance.now() > this.calm) this[what]++; }   // zmiana trybu porzuca zaczętą klatkę, to nie błąd
+  finish(h) {
+    const d = new DataView(this.buf.buffer), w = new Uint32Array(this.buf.buffer, 0, h.len >> 2);
+    let s = 0;
+    for (let i = 0; i < w.length; i++) s = s + w[i] | 0;
+    if (d.getUint32(h.len + 8, true) !== 0x45314d46 || d.getUint32(h.len, true) !== s >>> 0) {
+      this.error('bad');
+      return;
+    }
+    const gap = this.seq < 0 || h.seq !== (this.seq + 1 & 0xffff);
+    if (gap && this.seq >= 0) this.error('lost');
+    if (h.mode === 2 && !h.key && (gap || this.mode !== 2)) this.onBad?.();   // brakuje poprzednich zmian: prośba o cały obraz
+    this.seq = h.seq; this.mode = h.mode;
+    if (h.mode === 1) this.raw(); else if (h.mode === 2) { if (!this.blocks(h.len)) { this.bad++; return; } } else if (h.mode === 3) this.half();
+    this.onFrame(h);
+  }
+  raw() { const b = this.buf, p = this.pix; for (let i = 0, j = 0; i < 57600; i++, j += 2) p[i] = LUT[b[j] << 8 | b[j + 1]]; }
+  half() {
+    const v = new Uint16Array(this.buf.buffer, 0, 14400), p = this.pix;
+    for (let y = 0, i = 0; y < 120; y++) for (let x = 0; x < 120; x++, i++) {
+      const o = y * 480 + x * 2; p[o] = p[o + 1] = p[o + 240] = p[o + 241] = LUT[v[i]];
+    }
+  }
+  blocks(len) {
+    const b = this.buf, v = new Uint16Array(b.buffer, 0, len >> 1), p = this.pix, c = new Uint32Array(4);
+    let o = 450;                                // 900 B mapy
+    for (let n = 0; n < 3600; n++) {
+      const st = b[n >> 2] >> (n & 3) * 2 & 3;
+      if (!st) continue;
+      const at = (n / 60 | 0) * 960 + n % 60 * 4;
+      if (o + (st === 1 ? 4 : st === 2 ? 16 : v[o] === v[o + 1] ? 2 : 3) > len >> 1) return false;
+      if (st === 3) {                           // krótko: jedna barwa albo dwie i 1 bit na piksel
+        const a = LUT[v[o]], z = LUT[v[o + 1]];
+        let bits = v[o] === v[o + 1] ? 0 : v[o + 2];
+        o += v[o] === v[o + 1] ? 2 : 3;
+        for (let i = 0; i < 16; i++, bits >>= 1) p[at + (i >> 2) * 240 + (i & 3)] = bits & 1 ? z : a;
+        continue;
+      }
+      if (st === 2) { for (let i = 0; i < 16; i++) p[at + (i >> 2) * 240 + (i & 3)] = LUT[v[o++]]; continue; }
+      const a = c[0] = LUT[v[o]], z = c[3] = LUT[v[o + 1]];
+      let bits = (v[o + 2] | v[o + 3] << 16) >>> 0;
+      o += 4;
+      if (bits) for (let k = 1; k < 3; k++) {
+        let q = 0xff000000;
+        for (let sh = 0; sh < 24; sh += 8) q |= Math.round(((a >> sh & 255) * (3 - k) + (z >> sh & 255) * k) / 3) << sh;
+        c[k] = q;
+      }
+      for (let i = 0; i < 16; i++, bits >>>= 2) p[at + (i >> 2) * 240 + (i & 3)] = c[bits & 3];
+    }
+    return (o + 1 & ~1) === len >> 1;
+  }
+}
+/*KONIEC*/
+const $ = id => document.getElementById(id), msg = t => { $('msg').textContent = t; };
+const NAMES = ['Sama prędkość', 'Pełny', 'Pełny spakowany', '120×120'];
+/*WYGLAD*/
+// Powiększanie obrazu na karcie graficznej: skosy (dwa razy Scale2x z tolerancją), miękkość (rozmycie Gaussa liczone z pola
+// pikseli, osobno w poziomie i w pionie), linie kineskopu i jasność. Bez WebGL 2 zostaje zwykły obraz.
+class Screen {
+  constructor(cv) {
+    this.cv = cv; this.pix = new Uint32Array(57600).fill(0xff000000);
+    this.gl = cv.getContext('webgl2', { alpha: false, antialias: false, depth: false });
+    if (this.gl) {
+      this.init();
+      cv.addEventListener('webglcontextlost', e => { e.preventDefault(); this.lost = true; });
+      cv.addEventListener('webglcontextrestored', () => { this.init(); this.lost = false; this.onRestore?.(); });
+    } else {
+      cv.width = cv.height = 240; cv.style.imageRendering = 'pixelated';
+      this.ctx = cv.getContext('2d'); this.img = this.ctx.createImageData(240, 240);
+    }
+  }
+  init() {
+    const gl = this.gl, vs = '#version 300 es\nvoid main(){gl_Position=vec4(vec2(gl_VertexID&1,gl_VertexID>>1)*4.-1.,0,1);}';
+    const make = body => {
+      const p = gl.createProgram();
+      for (const [t, src] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, '#version 300 es\nprecision highp float;precision highp int;uniform sampler2D t;out vec4 o;\n' + body]]) {
+        const h = gl.createShader(t); gl.shaderSource(h, src); gl.compileShader(h); gl.attachShader(p, h);
+        if (!gl.getShaderParameter(h, gl.COMPILE_STATUS) && !gl.isContextLost()) throw Error(gl.getShaderInfoLog(h));
+      }
+      gl.linkProgram(p);
+      const loc = {};
+      return { p, u: n => n in loc ? loc[n] : loc[n] = gl.getUniformLocation(p, n) };
+    };
+    this.diag = make(`
+      vec3 at(ivec2 p){return texelFetch(t,clamp(p,ivec2(0),textureSize(t,0)-1),0).rgb;}
+      uniform float least;                       // najmniejsza różnica między nową barwą rogu a pikselem: słabsze krawędzie (tekstury) zostają
+      float df(vec3 a,vec3 b){return dot(abs(a-b),vec3(2,4,1)/7.)*255.;}
+      bool eq(vec3 a,vec3 b){return df(a,b)<18.;}
+      void main(){
+        ivec2 q=ivec2(gl_FragCoord.xy),p=q>>1,s=(q&1)*2-1;
+        // x: sąsiad z boku tego narożnika, y: z góry albo z dołu; xx, yy: naprzeciwko
+        vec3 c=at(p),x=at(p+ivec2(s.x,0)),y=at(p+ivec2(0,s.y)),xx=at(p-ivec2(s.x,0)),yy=at(p-ivec2(0,s.y));
+        o=vec4(eq(x,y)&&!eq(x,yy)&&!eq(y,xx)&&!eq(x,c)&&df((x+y)*.5,c)>=least?(x+y)*.5:c,1);
+      }`);
+    this.blur = make(`
+      uniform float sigma,size,look,crt,gain,k;uniform int dir;uniform float flip;
+      float cdf(float x){x/=sigma*1.41421;return sign(x)*sqrt(1.-exp(-x*x*1.27324));}
+      void main(){
+        vec2 f=gl_FragCoord.xy;
+        ivec2 n=textureSize(t,0);
+        float len=float(dir==0?n.x:n.y),px=dir==0?f.x:(flip>0.?size-f.y:f.y),pos=px/size*len;
+        int a=int(floor(pos-look)),b=int(floor(pos+look));
+        vec3 sum=vec3(0);float w=0.,last=cdf(float(a)-pos);
+        for(int i=a;i<=b;i++){
+          float next=cdf(float(i+1)-pos),g=next-last;last=next;
+          int j=clamp(i,0,int(len)-1);
+          sum+=g*texelFetch(t,dir==0?ivec2(j,int(f.y)):ivec2(int(f.x),j),0).rgb;w+=g;
+        }
+        sum/=w;
+        if(dir==1){
+          sum=pow(sum,vec3(1./gain));
+          if(crt>0.){
+            vec3 m=vec3(.9);m[int(f.x)%3]=1.15;
+            sum*=mix(vec3(1),(.62+.5*sin(3.14159*fract(px/k)))*m*1.08,crt);
+          }
+        }
+        o=vec4(sum,1);
+      }`);
+    this.tex = {}; this.fbo = gl.createFramebuffer();
+    gl.bindVertexArray(gl.createVertexArray());
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+  }
+  target(name, w, h) {                          // tekstura w x h, w razie potrzeby nowa
+    const gl = this.gl; let x = this.tex[name];
+    if (!x || x.w !== w || x.h !== h) {
+      if (x) gl.deleteTexture(x.t);
+      x = this.tex[name] = { t: gl.createTexture(), w, h };
+      gl.bindTexture(gl.TEXTURE_2D, x.t);
+      gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, w, h);
+      for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST);
+      for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE);
+    }
+    return x;
+  }
+  pass(prog, from, to) {
+    const gl = this.gl;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, to ? this.fbo : null);
+    if (to) gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, to.t, 0);
+    gl.viewport(0, 0, to ? to.w : this.cv.width, to ? to.h : this.cv.height);
+    gl.bindTexture(gl.TEXTURE_2D, from.t);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+  // look: {diag 0-100, soft 0-100, crt 0-100, light 50-200}; size: bok obrazu w pikselach ekranu
+  draw(look, size) {
+    if (!this.gl) { new Uint32Array(this.img.data.buffer).set(this.pix); this.ctx.putImageData(this.img, 0, 0); return; }
+    if (this.lost) return;
+    const gl = this.gl, cv = this.cv;
+    if (cv.width !== size) cv.width = cv.height = size;
+    let src = this.target('in', 240, 240);
+    gl.bindTexture(gl.TEXTURE_2D, src.t);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 240, 240, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(this.pix.buffer));
+    if (look.diag) for (const n of [480, 960]) {
+      const to = this.target('d' + n, n, n);
+      gl.useProgram(this.diag.p);
+      gl.uniform1f(this.diag.u('least'), look.diag >= 50 ? 45 * (100 - look.diag) / 50 : 45 + 155 * (50 - look.diag) / 50);
+      this.pass(this.diag, src, to); src = to;
+    }
+    // Rozmycie w pikselach FM-1; najmniejsze wygładza tylko brzegi pikseli, gdy powiększenie nie jest całkowite.
+    const k = size / 240, sigma = Math.hypot(look.soft / 100 * .8, .3 / k) * src.w / 240, b = this.blur, mid = this.target('mid', size, src.h);
+    gl.useProgram(b.p);
+    gl.uniform1f(b.u('sigma'), sigma); gl.uniform1f(b.u('look'), Math.max(.01, sigma * 2.6)); gl.uniform1f(b.u('size'), size); gl.uniform1f(b.u('k'), k);
+    gl.uniform1f(b.u('gain'), look.light / 100); gl.uniform1f(b.u('crt'), look.crt / 100 * Math.min(1, Math.max(0, (k - 1.5) / 1.5)));
+    gl.uniform1f(b.u('flip'), 1);
+    gl.uniform1i(b.u('dir'), 0); this.pass(b, src, mid);
+    gl.uniform1i(b.u('dir'), 1); this.pass(b, mid, null);
+  }
+}
+/*KONIEC WYGLADU*/
+const PRESETS = [['Piksele', { diag: 0, soft: 0, crt: 0 }], ['Miękki', { diag: 0, soft: 55, crt: 0 }], ['Gładki', { diag: 50, soft: 55, crt: 0 }], ['Kineskop', { diag: 0, soft: 25, crt: 100 }]];
+const look = { ...PRESETS[2][1], light: 100 };
+try {
+  const s = JSON.parse(localStorage.getItem('fm1-wyglad') || '{}');
+  if (typeof s.diag === 'boolean') s.diag = s.diag ? 50 : 0;   // zapis z czasów przełącznika
+  for (const [k, lo, hi] of [['diag', 0, 100], ['soft', 0, 100], ['crt', 0, 100], ['light', 50, 200]]) if (Number.isFinite(s[k])) look[k] = Math.min(hi, Math.max(lo, s[k]));
+} catch (_) {}
+const scr = new Screen($('cv'));
+let side = 240, redraw = true, toastT = 0;
+scr.onRestore = () => { redraw = true; };
+const preset = () => PRESETS.findIndex(([, p]) => Object.keys(p).every(k => p[k] === look[k]));
+function showLook() {
+  for (const k of ['diag', 'soft', 'crt', 'light']) { $('l-' + k).value = look[k]; $('o-' + k).textContent = k !== 'light' && !look[k] ? 'wył.' : look[k] + '%'; }
+  const n = preset();
+  for (const b of document.querySelectorAll('[data-preset]')) b.setAttribute('aria-pressed', +b.dataset.preset === n);
+  redraw = true;
+}
+function saveLook() { showLook(); try { localStorage.setItem('fm1-wyglad', JSON.stringify(look)); } catch (_) {} }
+function usePreset(n) { Object.assign(look, PRESETS[n][1]); saveLook(); }
+$('presets').onclick = e => { const n = e.target.dataset.preset; if (n) usePreset(+n); };
+for (const k of ['diag', 'soft', 'crt', 'light']) $('l-' + k).oninput = e => { look[k] = +e.target.value; saveLook(); };
+addEventListener('keydown', e => {
+  if (e.key.toLowerCase() !== 'f' || e.ctrlKey || e.altKey || e.metaKey || e.repeat) return;
+  const n = (preset() + 1) % PRESETS.length;
+  usePreset(n);
+  $('toast').textContent = PRESETS[n][0]; $('toast').classList.add('on');
+  clearTimeout(toastT); toastT = setTimeout(() => $('toast').classList.remove('on'), 1200);
+});
+function measureSide() { const r = $('wrap').getBoundingClientRect(); side = Math.min(2160, Math.max(240, Math.round(Math.min(r.width, r.height) * devicePixelRatio))); redraw = true; }
+new ResizeObserver(measureSide).observe($('wrap'));
+addEventListener('resize', measureSide);
+if (!scr.gl) for (const e of document.querySelectorAll('#presets button,.look input')) { e.disabled = true; e.title = 'Ta przeglądarka nie ma WebGL 2'; }
+showLook();
+let dev = null, running = false, fresh = false, last = null, cnt = 0, pings = new Map(), pingId = 0, rtts = [], timers = [], lock = null, testing = false, gap = 0, gapSec = 0, wantMode = 2, wantScene = 0;
+const st = new Stream(h => {
+  if (last && h.ms > last.ms) { gap = Math.max(gap, h.ms - last.ms); gapSec = Math.max(gapSec, h.ms - last.ms); }
+  last = h; cnt++; fresh = true;
+  const t = pings.get(h.ping);
+  if (t !== undefined) { rtts.push(performance.now() - t); for (const k of pings.keys()) if (pings.get(k) <= t) pings.delete(k); }
+});
+let asked = 0;
+st.onBad = () => { if (performance.now() - asked > 300) { asked = performance.now(); send(5); } };
+function paint() {
+  if (fresh && last) { fresh = false; if (last.mode) { scr.pix.set(st.pix); redraw = true; } }
+  if (redraw) { redraw = false; scr.draw(look, side); }
+  requestAnimationFrame(paint);
+}
+requestAnimationFrame(paint);
+
+async function send(op, arg = 0) {
+  if (!dev) return;
+  if (op !== 2 && op !== 5) st.calm = performance.now() + 800;
+  pingId = pingId + 1 & 0xffff || 1;
+  pings.set(pingId, performance.now());
+  if (pings.size > 40) pings.delete(pings.keys().next().value);
+  try { await dev.transferOut(3, new Uint8Array([70, 77, op, arg, pingId & 255, pingId >> 8, 0, 0])); } catch (e) { /* rozłączenie zgłasza odczyt */ }
+}
+async function reader() {
+  // Osiem odczytów czeka naraz, żeby między nimi łącze nie stało.
+  const q = [], ask = () => { const p = dev.transferIn(3, 16384); p.catch(() => {}); q.push(p); };
+  for (let i = 0; i < 8; i++) ask();
+  while (running) {
+    const r = await q.shift();
+    if (r.status === 'stall') await dev.clearHalt('in', 3);
+    if (r.data?.byteLength) st.push(new Uint8Array(r.data.buffer, r.data.byteOffset, r.data.byteLength));
+    if (running) ask();
+  }
+}
+async function open(d) {
+  dev = d;
+  try {
+    await d.open();
+    if (!d.configuration) await d.selectConfiguration(1);
+    await d.claimInterface(0);
+  } catch (e) {
+    dev = null;
+    try { await d.close(); } catch (_) {}
+    msg('Nie mogę otworzyć FM-1. Zamknij inne karty i programy, które go używają, odłącz kabel i spróbuj ponownie. (' + e.message + ')');
+    return;
+  }
+  st.reset(); pings.clear(); rtts = []; cnt = 0; running = true;
+  $('connect').textContent = 'Rozłącz';
+  msg('Połączono.');
+  timers = [setInterval(() => send(2), 300), setInterval(stats, 1000)];
+  try { lock = await navigator.wakeLock?.request('screen'); } catch (_) {}
+  const loop = reader();
+  await send(1, 1); await send(3, wantMode); await send(4, wantScene);
+  buttons();
+  try { await loop; } catch (e) { if (running) close('Połączenie przerwane. Sprawdź kabel, naciśnij PLAY na FM-1, jeśli pokazuje „zwykłe USB-MIDI”, i połącz ponownie.'); }
+}
+async function close(text) {
+  running = false; testing = false;
+  timers.forEach(clearInterval); timers = [];
+  lock?.release?.().catch(() => {}); lock = null;
+  const d = dev;
+  if (d) { await send(0); dev = null; try { await d.close(); } catch (_) {} }
+  $('connect').textContent = 'Połącz z FM-1'; $('big').style.display = 'none';
+  msg(text); buttons();
+}
+let was = { t: 0, bytes: 0, cnt: 0 };
+function stats() {
+  const t = performance.now(), s = (t - was.t) / 1000, kb = (st.bytes - was.bytes) / 1000 / s, fps = (cnt - was.cnt) / s;
+  was = { t, bytes: st.bytes, cnt };
+  if (!last || s > 3) return;
+  const speed = last.mode === 0, r = rtts.splice(0).sort((a, b) => a - b);
+  $('s-kb').textContent = Math.round(kb) + ' KB/s';
+  $('s-fps').textContent = speed ? '–' : fps.toFixed(1);
+  $('s-gap').textContent = speed ? '–' : gapSec + ' ms'; gapSec = 0;
+  if (r.length) $('s-rtt').textContent = Math.round(r[r.length >> 1]) + ' ms';
+  $('s-lcd').textContent = speed ? '–' : last.lcd.toFixed(1) + ' kl./s';
+  $('s-us').textContent = speed ? '–' : (last.draw / 1000).toFixed(1) + ' / ' + (last.pack / 1000).toFixed(1) + ' ms';
+  $('s-err').textContent = st.lost + ' / ' + st.bad;
+  $('big').style.display = speed ? 'flex' : 'none';
+  $('big').textContent = Math.round(kb) + ' KB/s';
+  if (!testing) { wantMode = last.mode; wantScene = last.scene; }
+  buttons();
+}
+function buttons() {
+  const on = !!dev;
+  for (const b of document.querySelectorAll('[data-mode]')) { b.disabled = !on || testing; b.setAttribute('aria-pressed', on && +b.dataset.mode === wantMode); }
+  for (const b of document.querySelectorAll('[data-scene]')) { b.disabled = !on || testing; b.setAttribute('aria-pressed', on && +b.dataset.scene === wantScene); }
+  $('test').disabled = !on || testing;
+}
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function measure() {
+  testing = true; buttons();
+  const back = [wantMode, wantScene], out = [], plan = [[0, 0], [1, 0], [2, 0], [2, 1], [3, 0]];
+  for (const [i, [m, sc]] of plan.entries()) {
+    msg('Pomiar ' + (i + 1) + ' z ' + plan.length + ': ' + NAMES[m] + '. Nie zmieniaj karty.');
+    wantMode = m; wantScene = sc;
+    await send(3, m); await send(4, sc); await sleep(1200);
+    const t = performance.now(), b = st.bytes, c = cnt, bad = st.bad + st.lost; rtts = []; gap = 0;
+    const keep = []; const g = setInterval(() => keep.push(...rtts.splice(0)), 100);
+    await sleep(4000); clearInterval(g);
+    if (!running) return;
+    const s = (performance.now() - t) / 1000; keep.sort((x, y) => x - y);
+    out.push([NAMES[m] + (m === 2 ? sc ? ', syntez.' : ', gra' : ''), Math.round((st.bytes - b) / 1000 / s), m ? ((cnt - c) / s).toFixed(1) : '-',
+      m ? last.lcd.toFixed(0) : '-', m ? gap : '-', m && keep.length ? Math.round(keep[keep.length >> 1]) : '-', m ? (last.pack / 1000).toFixed(1) : '-', st.bad + st.lost - bad]);
+  }
+  const rows = [['Obraz', 'KB/s', 'obr./s', 'ekran', 'przerwa', 'ms', 'pak. ms', 'błędy'], ...out].map(r => r.map(String));
+  const w = rows[0].map((_, i) => Math.max(...rows.map(r => r[i].length)));
+  $('table').textContent = 'SZYBKI EKRAN 1.' + (last.ver - 1) + ', ' + (navigator.userAgentData?.platform || navigator.platform) + '\n' +
+    rows.map(r => r.map((x, i) => i ? x.padStart(w[i]) : x.padEnd(w[i])).join('  ')).join('\n');
+  $('result').hidden = false;
+  testing = false; [wantMode, wantScene] = back;
+  await send(3, back[0]); await send(4, back[1]);
+  msg('Pomiar gotowy. Skopiuj wynik i wklej go do rozmowy.'); buttons();
+}
+$('connect').onclick = async () => {
+  if (dev) return close('Rozłączono.');
+  if (!navigator.usb) return msg(isSecureContext ? 'Ta przeglądarka nie obsługuje USB. Otwórz stronę w Chrome albo Edge na komputerze lub Androidzie.' : 'Chrome pozwala używać USB tylko na stronie z adresem https.');
+  try { await open(await navigator.usb.requestDevice({ filters: [{ vendorId: 0x1209, classCode: 0xff }] })); }
+  catch (e) { msg(e.name === 'NotFoundError' ? 'Nie wybrano FM-1. Jeśli nie ma go na liście, naciśnij na nim PLAY i sprawdź kabel.' : 'Nie udało się połączyć: ' + e.message); }
+};
+$('modes').onclick = e => { const m = e.target.dataset.mode; if (m) { wantMode = +m; send(3, wantMode); buttons(); } };
+$('scenes').onclick = e => { const s = e.target.dataset.scene; if (s) { wantScene = +s; send(4, wantScene); buttons(); } };
+$('full').onclick = () => $('wrap').requestFullscreen?.();
+$('wrap').ondblclick = () => document.fullscreenElement ? document.exitFullscreen() : $('wrap').requestFullscreen?.();
+$('test').onclick = measure;
+$('copy').onclick = async () => { try { await navigator.clipboard.writeText($('table').textContent); $('copy').textContent = 'Skopiowano'; } catch (_) { getSelection().selectAllChildren($('table')); } };
+navigator.usb?.addEventListener('disconnect', e => { if (e.device === dev) close('FM-1 odłączony.'); });
+document.addEventListener('visibilitychange', async () => { if (!document.hidden && running) try { lock = await navigator.wakeLock?.request('screen'); } catch (_) {} });
+buttons();
+</script>
+</body>
+</html>
